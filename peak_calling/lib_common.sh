@@ -84,6 +84,11 @@ activate_env() {
 #   5 control_id  sample_id of the matching IgG row, or NA for none
 #   6 spikein     E. coli spike-in: a fragment count, a BAM path, or NA
 #
+# Single-sample mode: submit_peak_calling.sh writes a sheet itself and passes
+# its path in CNR_SAMPLE_SHEET, which then wins over SAMPLE_SHEET in config.sh.
+# (lib_common.sh is always sourced AFTER config.sh, so this override sticks.)
+if [[ -n "${CNR_SAMPLE_SHEET:-}" ]]; then SAMPLE_SHEET="${CNR_SAMPLE_SHEET}"; fi
+
 # sheet_rows — print data rows only (no header, no comments, no blank lines).
 sheet_rows() {
     awk -F'\t' 'NR==1 {next} /^#/ {next} NF==0 {next} {print}' "${SAMPLE_SHEET}"

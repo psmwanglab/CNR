@@ -2,23 +2,108 @@
 # =============================================================================
 # submit_peak_calling.sh — validate inputs, then submit steps 1 -> 2 -> 3
 # =============================================================================
-# Run on the LOGIN node (it only checks files and calls sbatch):
-#     bash submit_peak_calling.sh config.ascaris.sh
-#     bash submit_peak_calling.sh config.ascaris.sh --dry-run   # checks only
+# Run on the LOGIN node (it only checks files and calls sbatch).
 #
-# Job chain:
-#   step 1  array over ALL sample sheet rows   (targets + IgG)
+# MODE A — sample sheet (many samples, SAMPLE_SHEET in config.sh):
+#     bash submit_peak_calling.sh config.sh
+#
+# MODE B — single sample, no sample sheet needed:
+#     bash submit_peak_calling.sh config.sh --bam S1.dedup.bam --control IgG.dedup.bam --name S1
+#   Options:
+#     --bam PATH              target BAM (turns on single-sample mode)
+#     --control PATH          IgG BAM (optional; without it SEACR keeps the
+#                             top SEACR_TOP_FRACTION of regions, MACS3 runs
+#                             without control)
+#     --name ID               sample name for output files (default: BAM file
+#                             name without .bam)
+#     --target LABEL          antibody target, for reports (default: target)
+#     --spikein VALUE         E. coli fragment count or E. coli BAM for the
+#                             target (only needed if NORMALIZATION=spikein)
+#     --control-spikein VALUE same for the IgG
+#   The script writes the one/two-row sheet itself into OUTDIR (you never edit
+#   it); it is kept there as a record of exactly what was run.
+#
+# Options for both modes:
+#     --dry-run   run every check, submit nothing
+#     --local     run the steps one after another in THIS shell instead of
+#                 submitting jobs (use inside an interactive 'srun --pty bash'
+#                 session, never on the login node)
+#
+# Job chain (sbatch):
+#   step 1  array over ALL sample rows   (targets + IgG)
 #   step 2  array over TARGET rows, starts only if every step-1 task succeeded
 #   step 3  single job, runs after step 2 finishes (even if some tasks failed,
 #           so you still get a summary that shows which ones are missing)
 # =============================================================================
 set -euo pipefail
-CONFIG="$(readlink -f "${1:?Usage: $0 config.sh [--dry-run]}")"
-DRY_RUN="${2:-}"
+
+# usage: print the comment header above (without the leading "# ").
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+# ---------------------------------------------------------------------------
+# Parse command line
+# ---------------------------------------------------------------------------
+[[ $# -ge 1 && "$1" != -* ]] || usage
+CONFIG="$(readlink -f "$1")"; shift
+DRY_RUN="no"; LOCAL="no"
+S_BAM=""; S_CONTROL=""; S_NAME=""; S_TARGET="target"; S_SPIKE="NA"; S_CSPIKE="NA"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run)          DRY_RUN="yes"; shift ;;
+        --local)            LOCAL="yes"; shift ;;
+        --bam)              S_BAM="${2:?--bam needs a path}"; shift 2 ;;
+        --control)          S_CONTROL="${2:?--control needs a path}"; shift 2 ;;
+        --name)             S_NAME="${2:?--name needs a value}"; shift 2 ;;
+        --target)           S_TARGET="${2:?--target needs a value}"; shift 2 ;;
+        --spikein)          S_SPIKE="${2:?--spikein needs a value}"; shift 2 ;;
+        --control-spikein)  S_CSPIKE="${2:?--control-spikein needs a value}"; shift 2 ;;
+        -h|--help)          usage ;;
+        *) echo "Unknown option: $1" >&2; usage ;;
+    esac
+done
+# Options that only make sense with --bam
+if [[ -z "${S_BAM}" && ( -n "${S_CONTROL}" || -n "${S_NAME}" ) ]]; then
+    echo "--control / --name need --bam (single-sample mode)" >&2; exit 1
+fi
+
 # shellcheck disable=SC1090
 source "${CONFIG}"
 # shellcheck disable=SC1091
 source "${PIPELINE_DIR}/lib_common.sh"
+
+# ---------------------------------------------------------------------------
+# Single-sample mode: build the sample sheet automatically
+# ---------------------------------------------------------------------------
+if [[ -n "${S_BAM}" ]]; then
+    checkpoint "single-sample mode"
+    S_BAM="$(readlink -f "${S_BAM}")"
+    require_file "${S_BAM}" "target BAM (--bam)"
+    # Default name = BAM file name minus extension(s) like .dedup.bam / .bam
+    [[ -n "${S_NAME}" ]] || S_NAME="$(basename "${S_BAM}" .bam)"
+    [[ "${S_NAME}" =~ ^[A-Za-z0-9._-]+$ ]] || die "--name '${S_NAME}' may only contain letters, digits, '.', '_' and '-'"
+    is_control_target "${S_TARGET}" && die "--target cannot be '${IGG_LABEL}' (that label marks controls)"
+
+    mkdir -p "${OUTDIR}"
+    AUTO_SHEET="${OUTDIR}/samplesheet_single_${S_NAME}.tsv"
+    printf 'sample_id\ttarget\treplicate\tbam\tcontrol_id\tspikein\n' > "${AUTO_SHEET}"
+    if [[ -n "${S_CONTROL}" ]]; then
+        S_CONTROL="$(readlink -f "${S_CONTROL}")"
+        require_file "${S_CONTROL}" "IgG BAM (--control)"
+        [[ "${S_CONTROL}" != "${S_BAM}" ]] || die "--bam and --control point to the same file"
+        C_NAME="${S_NAME}_IgG"
+        printf '%s\t%s\trep1\t%s\tNA\t%s\n' "${C_NAME}" "${IGG_LABEL}" "${S_CONTROL}" "${S_CSPIKE}" >> "${AUTO_SHEET}"
+        printf '%s\t%s\trep1\t%s\t%s\t%s\n' "${S_NAME}" "${S_TARGET}" "${S_BAM}" "${C_NAME}" "${S_SPIKE}" >> "${AUTO_SHEET}"
+    else
+        warn "No --control given: SEACR will use the top ${SEACR_TOP_FRACTION} of regions; MACS3 runs without control."
+        printf '%s\t%s\trep1\t%s\tNA\t%s\n' "${S_NAME}" "${S_TARGET}" "${S_BAM}" "${S_SPIKE}" >> "${AUTO_SHEET}"
+    fi
+    # Hand the generated sheet to every step via an environment variable;
+    # lib_common.sh gives CNR_SAMPLE_SHEET priority over config.sh.
+    export CNR_SAMPLE_SHEET="${AUTO_SHEET}"
+    SAMPLE_SHEET="${AUTO_SHEET}"
+    log "Generated sample sheet: ${AUTO_SHEET}"
+    cat "${AUTO_SHEET}" >&2
+fi
 
 # ---------------------------------------------------------------------------
 # Checkpoint: configuration values
@@ -86,17 +171,42 @@ done < <(sheet_rows)
 (( ERRORS == 0 )) || die "${ERRORS} problem(s) in the sample sheet (see above)"
 log "Sample sheet OK: ${N_ALL} samples, ${N_TARGETS} targets, $(( N_ALL - N_TARGETS )) controls"
 
-if [[ "${DRY_RUN}" == "--dry-run" ]]; then
+if [[ "${DRY_RUN}" == "yes" ]]; then
     log "Dry run: all checks passed, nothing submitted."
+    exit 0
+fi
+
+# Save the configuration + sheet used alongside the results for reproducibility.
+setup_dirs
+STAMP="$(date +%Y%m%d_%H%M%S)"
+cp "${CONFIG}" "${OUTDIR}/config_used_${STAMP}.sh"
+cp "${SAMPLE_SHEET}" "${OUTDIR}/samplesheet_used_${STAMP}.tsv"
+export CNR_SAMPLE_SHEET="${SAMPLE_SHEET}"
+
+# ---------------------------------------------------------------------------
+# --local: run every step right here, one after another
+# ---------------------------------------------------------------------------
+if [[ "${LOCAL}" == "yes" ]]; then
+    [[ -n "${SLURM_JOB_ID:-}" ]] || warn "Not inside a SLURM job. Do not run --local on a login node."
+    for i in $(seq 1 "${N_ALL}"); do
+        log "Local step 1, sample ${i}/${N_ALL}"
+        bash "${PIPELINE_DIR}/01_prep_fragments.sh" "${CONFIG}" "${i}" 2>&1 | tee "${OUTDIR}/logs/local_prep_${i}.log"
+    done
+    for i in $(seq 1 "${N_TARGETS}"); do
+        log "Local step 2, target ${i}/${N_TARGETS}"
+        bash "${PIPELINE_DIR}/02_call_peaks.sh" "${CONFIG}" "${i}" 2>&1 | tee "${OUTDIR}/logs/local_peaks_${i}.log"
+    done
+    bash "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}" 2>&1 | tee "${OUTDIR}/logs/local_summary.log"
+    log "Local run finished. Results: ${OUTDIR}"
     exit 0
 fi
 
 # ---------------------------------------------------------------------------
 # Submit the job chain
 # ---------------------------------------------------------------------------
-setup_dirs
 LOG="${OUTDIR}/logs"
-SB=( sbatch --parsable )
+# --export=ALL passes CNR_SAMPLE_SHEET (and the rest of this environment) to the jobs.
+SB=( sbatch --parsable --export=ALL )
 [[ -n "${SLURM_ACCOUNT}" ]]   && SB+=( --account "${SLURM_ACCOUNT}" )
 [[ -n "${SLURM_PARTITION}" ]] && SB+=( --partition "${SLURM_PARTITION}" )
 [[ -n "${SLURM_QOS}" ]]       && SB+=( --qos "${SLURM_QOS}" )
@@ -116,8 +226,4 @@ J3=$("${SB[@]}" --dependency="afterany:${J2}" \
      --output="${LOG}/cnr_summary_%j.out" --error="${LOG}/cnr_summary_%j.err" \
      "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}")
 log "Submitted step 3 (summary): job ${J3} (after ${J2} ends)"
-
-# Save the configuration used alongside the results for reproducibility.
-cp "${CONFIG}" "${OUTDIR}/config_used_$(date +%Y%m%d_%H%M%S).sh"
-cp "${SAMPLE_SHEET}" "${OUTDIR}/samplesheet_used_$(date +%Y%m%d_%H%M%S).tsv"
 log "Monitor with: squeue -u \$USER   |   logs in ${LOG}"

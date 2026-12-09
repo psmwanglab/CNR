@@ -29,6 +29,18 @@ bash submit_peak_calling.sh config.ascaris.sh --dry-run   # checks only
 bash submit_peak_calling.sh config.ascaris.sh             # submit
 ```
 
+## Single sample (no sample sheet)
+
+```bash
+bash submit_peak_calling.sh config.ascaris.sh \
+    --bam /path/S1.dedup.bam --control /path/IgG.dedup.bam --name S1 --target H3K9me3
+```
+* `--control` is optional (without it SEACR keeps the top 1% of regions and MACS3 runs without control).
+* `--name` defaults to the BAM file name; `--target` is only a label for reports.
+* With `NORMALIZATION="spikein"` also give `--spikein` and `--control-spikein` (E. coli fragment count or E. coli BAM).
+* The launcher writes the one- or two-row sheet itself into `OUTDIR/samplesheet_single_<name>.tsv`; you never edit it. `SAMPLE_SHEET` in the config is ignored in this mode.
+* Add `--dry-run` to only run the checks, or `--local` to run all steps in your current shell (inside `srun --pty bash`, not on the login node).
+
 ## Sample sheet
 
 ```
