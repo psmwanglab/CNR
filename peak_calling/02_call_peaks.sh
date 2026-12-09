@@ -47,6 +47,7 @@ TARGET_INDEX="${2:-${SLURM_ARRAY_TASK_ID:-}}"
 [[ -n "${TARGET_INDEX}" ]] || die "No target index: submit as an array job or pass it as argument 2."
 
 activate_env
+load_modules     # MACS3 from the cluster module (MACS3_MODULE in config.sh)
 for tool in bedtools macs3 Rscript awk sort; do require_tool "$tool"; done
 # Resolve SEACR: either a full path or a name on PATH.
 if [[ -f "${SEACR_SCRIPT}" ]]; then SEACR="${SEACR_SCRIPT}"

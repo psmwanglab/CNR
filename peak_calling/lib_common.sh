@@ -80,6 +80,30 @@ activate_env() {
     fi
 }
 
+# load_modules — 'module load' the cluster modules named in config.sh
+# (currently only MACS3_MODULE). Called AFTER activate_env so the module's
+# macs3 comes first on PATH. Batch shells do not always define 'module', so
+# source the usual Lmod / environment-modules init files if needed.
+load_modules() {
+    [[ -n "${MACS3_MODULE:-}" ]] || return 0
+    if ! type module >/dev/null 2>&1; then
+        local init
+        # shellcheck disable=SC1090
+        for init in /etc/profile.d/lmod.sh /etc/profile.d/modules.sh \
+                    /usr/share/lmod/lmod/init/bash /usr/share/Modules/init/bash; do
+            if [[ -f "${init}" ]]; then set +u; source "${init}"; set -u; break; fi
+        done
+    fi
+    type module >/dev/null 2>&1 || die "MACS3_MODULE='${MACS3_MODULE}' is set but the 'module' command is not available. Set MACS3_MODULE=\"\" to use conda's macs3."
+    set +u
+    # No pipe here: a pipe would run 'module' in a subshell and lose the PATH change.
+    module load "${MACS3_MODULE}" >&2
+    set -u
+    # 'module load' does not always return non-zero on failure, so check the result.
+    command -v macs3 >/dev/null 2>&1 || die "After 'module load ${MACS3_MODULE}', macs3 is still not on PATH. Check the name with: module avail macs"
+    log "Loaded module ${MACS3_MODULE}: macs3 = $(command -v macs3)"
+}
+
 # check_pipeline_tools — report EVERY missing tool at once (not just the
 # first), with the command that installs them into CONDA_ENV.
 check_pipeline_tools() {
@@ -92,6 +116,7 @@ check_pipeline_tools() {
     [[ -n "${seacr_path}" ]] || missing+=( "${SEACR_SCRIPT}" )
     if (( ${#missing[@]} > 0 )); then
         warn "Missing tools: ${missing[*]}"
+        [[ " ${missing[*]} " == *" macs3 "* && -n "${MACS3_MODULE:-}" ]] && warn "macs3 should come from module '${MACS3_MODULE}': check 'module avail macs'"
         warn "Install into the env with:  conda install -p ${CONDA_ENV:-<env>} -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base"
         die "Required tools missing (see above)"
     fi

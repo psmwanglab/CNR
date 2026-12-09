@@ -131,7 +131,10 @@ fi
 checkpoint "software (${CONDA_ENV:-PATH})"
 # Activate the same env the jobs will use and confirm every tool is there,
 # so a missing tool is reported now instead of after the job has queued.
+# Modules are loaded only in this launcher process (it exits right after),
+# so your login shell is untouched.
 activate_env
+load_modules
 check_pipeline_tools
 
 checkpoint "config"

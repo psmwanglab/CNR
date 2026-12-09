@@ -62,6 +62,11 @@ CONDA_ENV="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project"
 CONDA_SH="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/etc/profile.d/conda.sh"
 # Python interpreter for plot_peak_qc.py (needs pandas + matplotlib).
 PYTHON="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project/bin/python"
+# MACS3 from the cluster's module system instead of conda. Loaded only inside
+# the jobs (and briefly by the launcher's tool check), never in your login
+# shell, so it cannot break ssh/git there. Check the exact name with
+# 'module avail macs' (e.g. "macs3" or "macs3/3.0.1"). Empty = use MACS3 from CONDA_ENV.
+MACS3_MODULE="macs3/3.0.0a7"
 # SEACR script name or full path (bioconda installs SEACR_1.3.sh into the env's bin/).
 SEACR_SCRIPT="SEACR_1.3.sh"
 
