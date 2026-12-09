@@ -20,26 +20,39 @@ Optional E. coli spike-in scaling.
 
 ## Quick start (on the cluster)
 
+Run the steps **one at a time**: submit a step, wait until `squeue -u $USER` no
+longer lists it, check its log, then submit the next. Each step refuses to
+start if the previous step's output files are missing.
+
 ```bash
 cd /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/script/peak_calling
 conda env create -f environment.yml            # once
 cp config.sh config.ascaris.sh                 # edit paths, genome, normalization
-cp samplesheet.example.tsv samplesheet.ascaris.tsv   # fill in your samples
-bash submit_peak_calling.sh config.ascaris.sh --dry-run   # checks only
-bash submit_peak_calling.sh config.ascaris.sh             # submit
+
+bash submit_peak_calling.sh config.ascaris.sh --step 1 --dry-run   # checks only
+bash submit_peak_calling.sh config.ascaris.sh --step 1   # BAM -> fragments + bedgraphs
+bash submit_peak_calling.sh config.ascaris.sh --step 2   # SEACR + MACS3 peaks
+bash submit_peak_calling.sh config.ascaris.sh --step 3   # QC tables + figures
 ```
+After each submission the script prints the log file name and the exact
+command for the next step. A step finished cleanly when its `.err` log ends
+with `Step N finished`. `--all` submits the three steps chained with SLURM
+dependencies instead; if step 1 fails, the later jobs then wait forever as
+`DependencyNeverSatisfied` and must be removed with `scancel`.
 
 ## Single sample (no sample sheet)
 
+Give the same `--bam/--control/--name` options at every step:
 ```bash
-bash submit_peak_calling.sh config.ascaris.sh \
+bash submit_peak_calling.sh config.ascaris.sh --step 1 \
     --bam /path/S1.dedup.bam --control /path/IgG.dedup.bam --name S1 --target H3K9me3
+# ...then the same command with --step 2, then --step 3
 ```
 * `--control` is optional (without it SEACR keeps the top 1% of regions and MACS3 runs without control).
 * `--name` defaults to the BAM file name; `--target` is only a label for reports.
 * With `NORMALIZATION="spikein"` also give `--spikein` and `--control-spikein` (E. coli fragment count or E. coli BAM).
 * The launcher writes the one- or two-row sheet itself into `OUTDIR/samplesheet_single_<name>.tsv`; you never edit it. `SAMPLE_SHEET` in the config is ignored in this mode.
-* Add `--dry-run` to only run the checks, or `--local` to run all steps in your current shell (inside `srun --pty bash`, not on the login node).
+* `--dry-run` only runs the checks; `--local` runs the step in your current shell (inside `srun --pty bash`, not on the login node).
 
 ## Sample sheet
 

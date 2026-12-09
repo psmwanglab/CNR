@@ -4,11 +4,22 @@
 # =============================================================================
 # Run on the LOGIN node (it only checks files and calls sbatch).
 #
-# MODE A — sample sheet (many samples, SAMPLE_SHEET in config.sh):
-#     bash submit_peak_calling.sh config.sh
+# DEFAULT: ONE STEP AT A TIME. Submit a step, wait for it to finish
+# (squeue -u $USER shows nothing), check its log, then submit the next.
+# Each step refuses to start if the previous step's output files are missing.
+#     bash submit_peak_calling.sh config.sh --step 1    # BAM -> fragments + bedgraphs
+#     bash submit_peak_calling.sh config.sh --step 2    # SEACR + MACS3 peaks
+#     bash submit_peak_calling.sh config.sh --step 3    # QC tables + figures
+# (No --step given = --step 1.)  Use --all to submit 1 -> 2 -> 3 chained with
+# SLURM dependencies instead (if step 1 fails, the later jobs sit forever as
+# "DependencyNeverSatisfied" and must be cancelled with scancel).
 #
-# MODE B — single sample, no sample sheet needed:
-#     bash submit_peak_calling.sh config.sh --bam S1.dedup.bam --control IgG.dedup.bam --name S1
+# MODE A — sample sheet (many samples, SAMPLE_SHEET in config.sh):
+#     bash submit_peak_calling.sh config.sh --step 1
+#
+# MODE B — single sample, no sample sheet needed. Give the SAME options at
+# every step so each step finds the same sample:
+#     bash submit_peak_calling.sh config.sh --step 1 --bam S1.dedup.bam --control IgG.dedup.bam --name S1
 #   Options:
 #     --bam PATH              target BAM (turns on single-sample mode)
 #     --control PATH          IgG BAM (optional; without it SEACR keeps the
@@ -24,33 +35,36 @@
 #   it); it is kept there as a record of exactly what was run.
 #
 # Options for both modes:
-#     --dry-run   run every check, submit nothing
-#     --local     run the steps one after another in THIS shell instead of
-#                 submitting jobs (use inside an interactive 'srun --pty bash'
-#                 session, never on the login node)
+#     --step 1|2|3  submit only this step (default 1)
+#     --all         submit all three steps chained with dependencies
+#     --dry-run     run every check, submit nothing
+#     --local       run the chosen step(s) in THIS shell instead of sbatch
+#                   (inside an interactive 'srun --pty bash' session, never on
+#                   the login node)
 #
-# Job chain (sbatch):
-#   step 1  array over ALL sample rows   (targets + IgG)
-#   step 2  array over TARGET rows, starts only if every step-1 task succeeded
-#   step 3  single job, runs after step 2 finishes (even if some tasks failed,
-#           so you still get a summary that shows which ones are missing)
+# What each step runs:
+#   step 1  array over ALL sample rows (targets + IgG)
+#   step 2  array over TARGET rows
+#   step 3  single job: merge QC tables, draw figures
 # =============================================================================
 set -euo pipefail
 
 # usage: print the comment header above (without the leading "# ").
-usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # ---------------------------------------------------------------------------
 # Parse command line
 # ---------------------------------------------------------------------------
 [[ $# -ge 1 && "$1" != -* ]] || usage
 CONFIG="$(readlink -f "$1")"; shift
-DRY_RUN="no"; LOCAL="no"
+DRY_RUN="no"; LOCAL="no"; STEP=""; RUN_ALL="no"
 S_BAM=""; S_CONTROL=""; S_NAME=""; S_TARGET="target"; S_SPIKE="NA"; S_CSPIKE="NA"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)          DRY_RUN="yes"; shift ;;
         --local)            LOCAL="yes"; shift ;;
+        --step)             STEP="${2:?--step needs 1, 2 or 3}"; shift 2 ;;
+        --all)              RUN_ALL="yes"; shift ;;
         --bam)              S_BAM="${2:?--bam needs a path}"; shift 2 ;;
         --control)          S_CONTROL="${2:?--control needs a path}"; shift 2 ;;
         --name)             S_NAME="${2:?--name needs a value}"; shift 2 ;;
@@ -61,6 +75,12 @@ while [[ $# -gt 0 ]]; do
         *) echo "Unknown option: $1" >&2; usage ;;
     esac
 done
+# --step and --all are mutually exclusive; default is step 1 alone.
+if [[ "${RUN_ALL}" == "yes" && -n "${STEP}" ]]; then echo "Use either --step or --all, not both" >&2; exit 1; fi
+if [[ "${RUN_ALL}" == "no" ]]; then
+    STEP="${STEP:-1}"
+    [[ "${STEP}" =~ ^[123]$ ]] || { echo "--step must be 1, 2 or 3 (got '${STEP}')" >&2; exit 1; }
+fi
 # Options that only make sense with --bam
 if [[ -z "${S_BAM}" && ( -n "${S_CONTROL}" || -n "${S_NAME}" ) ]]; then
     echo "--control / --name need --bam (single-sample mode)" >&2; exit 1
@@ -171,6 +191,45 @@ done < <(sheet_rows)
 (( ERRORS == 0 )) || die "${ERRORS} problem(s) in the sample sheet (see above)"
 log "Sample sheet OK: ${N_ALL} samples, ${N_TARGETS} targets, $(( N_ALL - N_TARGETS )) controls"
 
+# ---------------------------------------------------------------------------
+# Checkpoint: outputs of the previous step must exist before a step starts
+# ---------------------------------------------------------------------------
+# Output folders (same layout as setup_dirs in lib_common.sh).
+FRAG_DIR="${OUTDIR}/01_fragments"; BG_DIR="${OUTDIR}/02_bedgraph"; QC_DIR="${OUTDIR}/04_qc"
+BG_KIND=$([[ "${NORMALIZATION}" == "spikein" ]] && echo spikein || echo raw)
+
+# check_step1_outputs — every sample (targets + controls) needs its fragment
+# BED and the bedgraph flavour that step 2 will use.
+check_step1_outputs() {
+    local missing=0 id
+    while IFS= read -r id; do
+        for f in "${FRAG_DIR}/${id}.fragments.bed" "${BG_DIR}/${id}.${BG_KIND}.bedgraph" "${QC_DIR}/prep/${id}.prep_qc.tsv"; do
+            if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; missing=$((missing+1)); fi
+        done
+    done < <(sheet_rows | cut -f1)
+    (( missing == 0 )) || die "Step 1 output is incomplete (${missing} files). Check ${OUTDIR}/logs/cnr_prep_*.err, fix, and rerun --step 1."
+    log "Step 1 outputs present for all ${N_ALL} samples"
+}
+# check_step2_outputs — every target needs its peak QC table.
+check_step2_outputs() {
+    local missing=0 id
+    while IFS= read -r id; do
+        f="${QC_DIR}/peaks/${id}.peak_qc.tsv"
+        if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; missing=$((missing+1)); fi
+    done < <(target_rows | cut -f1)
+    (( missing == 0 )) || die "Step 2 output is incomplete (${missing} targets). Check ${OUTDIR}/logs/cnr_peaks_*.err, fix, and rerun --step 2."
+    log "Step 2 outputs present for all ${N_TARGETS} targets"
+}
+
+if [[ "${RUN_ALL}" == "no" ]]; then
+    checkpoint "inputs for step ${STEP}"
+    case "${STEP}" in
+        1) log "Step 1 needs only the BAMs (checked above)" ;;
+        2) check_step1_outputs ;;
+        3) check_step2_outputs ;;
+    esac
+fi
+
 if [[ "${DRY_RUN}" == "yes" ]]; then
     log "Dry run: all checks passed, nothing submitted."
     exit 0
@@ -182,48 +241,82 @@ STAMP="$(date +%Y%m%d_%H%M%S)"
 cp "${CONFIG}" "${OUTDIR}/config_used_${STAMP}.sh"
 cp "${SAMPLE_SHEET}" "${OUTDIR}/samplesheet_used_${STAMP}.tsv"
 export CNR_SAMPLE_SHEET="${SAMPLE_SHEET}"
+LOG="${OUTDIR}/logs"
+
+# The exact command for the next step (same options, new --step), printed at the end.
+ORIG_ARGS=()
+[[ -n "${S_BAM}" ]]     && ORIG_ARGS+=( --bam "${S_BAM}" )
+[[ -n "${S_CONTROL}" ]] && ORIG_ARGS+=( --control "${S_CONTROL}" )
+[[ -n "${S_BAM}" ]]     && ORIG_ARGS+=( --name "${S_NAME}" --target "${S_TARGET}" )
+[[ "${S_SPIKE}" != "NA" ]]  && ORIG_ARGS+=( --spikein "${S_SPIKE}" )
+[[ "${S_CSPIKE}" != "NA" ]] && ORIG_ARGS+=( --control-spikein "${S_CSPIKE}" )
+next_cmd() { echo "bash $(readlink -f "$0") ${CONFIG} --step $1 ${ORIG_ARGS[*]}"; }
 
 # ---------------------------------------------------------------------------
-# --local: run every step right here, one after another
+# --local: run the chosen step(s) right here
 # ---------------------------------------------------------------------------
+run_local_step() {
+    case "$1" in
+        1) for i in $(seq 1 "${N_ALL}"); do
+               log "Local step 1, sample ${i}/${N_ALL}"
+               bash "${PIPELINE_DIR}/01_prep_fragments.sh" "${CONFIG}" "${i}" 2>&1 | tee "${LOG}/local_prep_${i}.log"
+           done ;;
+        2) for i in $(seq 1 "${N_TARGETS}"); do
+               log "Local step 2, target ${i}/${N_TARGETS}"
+               bash "${PIPELINE_DIR}/02_call_peaks.sh" "${CONFIG}" "${i}" 2>&1 | tee "${LOG}/local_peaks_${i}.log"
+           done ;;
+        3) bash "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}" 2>&1 | tee "${LOG}/local_summary.log" ;;
+    esac
+}
 if [[ "${LOCAL}" == "yes" ]]; then
     [[ -n "${SLURM_JOB_ID:-}" ]] || warn "Not inside a SLURM job. Do not run --local on a login node."
-    for i in $(seq 1 "${N_ALL}"); do
-        log "Local step 1, sample ${i}/${N_ALL}"
-        bash "${PIPELINE_DIR}/01_prep_fragments.sh" "${CONFIG}" "${i}" 2>&1 | tee "${OUTDIR}/logs/local_prep_${i}.log"
-    done
-    for i in $(seq 1 "${N_TARGETS}"); do
-        log "Local step 2, target ${i}/${N_TARGETS}"
-        bash "${PIPELINE_DIR}/02_call_peaks.sh" "${CONFIG}" "${i}" 2>&1 | tee "${OUTDIR}/logs/local_peaks_${i}.log"
-    done
-    bash "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}" 2>&1 | tee "${OUTDIR}/logs/local_summary.log"
+    if [[ "${RUN_ALL}" == "yes" ]]; then
+        run_local_step 1; check_step1_outputs; run_local_step 2; check_step2_outputs; run_local_step 3
+    else
+        run_local_step "${STEP}"
+        (( STEP < 3 )) && log "Next: $(next_cmd $((STEP+1)))"
+    fi
     log "Local run finished. Results: ${OUTDIR}"
     exit 0
 fi
 
 # ---------------------------------------------------------------------------
-# Submit the job chain
+# Submit with sbatch
 # ---------------------------------------------------------------------------
-LOG="${OUTDIR}/logs"
 # --export=ALL passes CNR_SAMPLE_SHEET (and the rest of this environment) to the jobs.
 SB=( sbatch --parsable --export=ALL )
 [[ -n "${SLURM_ACCOUNT}" ]]   && SB+=( --account "${SLURM_ACCOUNT}" )
 [[ -n "${SLURM_PARTITION}" ]] && SB+=( --partition "${SLURM_PARTITION}" )
 [[ -n "${SLURM_QOS}" ]]       && SB+=( --qos "${SLURM_QOS}" )
 
+# submit_step N [extra sbatch args...] — submit one step, print its job ID.
 # %A = array job ID, %a = task index, %j = job ID
-J1=$("${SB[@]}" --array="1-${N_ALL}" --cpus-per-task="${THREADS}" \
-     --output="${LOG}/cnr_prep_%A_%a.out" --error="${LOG}/cnr_prep_%A_%a.err" \
-     "${PIPELINE_DIR}/01_prep_fragments.sh" "${CONFIG}")
-log "Submitted step 1 (prep, ${N_ALL} tasks): job ${J1}"
+submit_step() {
+    local step="$1"; shift
+    case "${step}" in
+        1) "${SB[@]}" "$@" --array="1-${N_ALL}" --cpus-per-task="${THREADS}" \
+               --output="${LOG}/cnr_prep_%A_%a.out" --error="${LOG}/cnr_prep_%A_%a.err" \
+               "${PIPELINE_DIR}/01_prep_fragments.sh" "${CONFIG}" ;;
+        2) "${SB[@]}" "$@" --array="1-${N_TARGETS}" \
+               --output="${LOG}/cnr_peaks_%A_%a.out" --error="${LOG}/cnr_peaks_%A_%a.err" \
+               "${PIPELINE_DIR}/02_call_peaks.sh" "${CONFIG}" ;;
+        3) "${SB[@]}" "$@" \
+               --output="${LOG}/cnr_summary_%j.out" --error="${LOG}/cnr_summary_%j.err" \
+               "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}" ;;
+    esac
+}
+LOG_PATTERN=( "" "cnr_prep_<jobid>_<task>.err" "cnr_peaks_<jobid>_<task>.err" "cnr_summary_<jobid>.err" )
 
-J2=$("${SB[@]}" --array="1-${N_TARGETS}" --dependency="afterok:${J1}" \
-     --output="${LOG}/cnr_peaks_%A_%a.out" --error="${LOG}/cnr_peaks_%A_%a.err" \
-     "${PIPELINE_DIR}/02_call_peaks.sh" "${CONFIG}")
-log "Submitted step 2 (peaks, ${N_TARGETS} tasks): job ${J2} (after ${J1} succeeds)"
-
-J3=$("${SB[@]}" --dependency="afterany:${J2}" \
-     --output="${LOG}/cnr_summary_%j.out" --error="${LOG}/cnr_summary_%j.err" \
-     "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}")
-log "Submitted step 3 (summary): job ${J3} (after ${J2} ends)"
-log "Monitor with: squeue -u \$USER   |   logs in ${LOG}"
+if [[ "${RUN_ALL}" == "yes" ]]; then
+    J1=$(submit_step 1);                                   log "Submitted step 1 (${N_ALL} tasks): job ${J1}"
+    J2=$(submit_step 2 --dependency="afterok:${J1}");      log "Submitted step 2 (${N_TARGETS} tasks): job ${J2} (after ${J1} succeeds)"
+    J3=$(submit_step 3 --dependency="afterany:${J2}");     log "Submitted step 3: job ${J3} (after ${J2} ends)"
+    warn "If step 1 fails, jobs ${J2} and ${J3} will wait forever (DependencyNeverSatisfied): scancel ${J2} ${J3}"
+else
+    J=$(submit_step "${STEP}")
+    log "Submitted step ${STEP}: job ${J}"
+    log "Log files: ${LOG}/${LOG_PATTERN[$STEP]//<jobid>/${J}}"
+    log "When 'squeue -u \$USER' no longer lists job ${J}, check the log for 'Step ${STEP} finished'."
+    (( STEP < 3 )) && log "Then run: $(next_cmd $((STEP+1)))"
+fi
+log "Monitor with: squeue -u \$USER"
