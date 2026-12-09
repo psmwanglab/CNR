@@ -1,0 +1,8 @@
+sample_id	target	replicate	bam	control_id	spikein
+# Lines starting with '#' are ignored. Columns MUST be separated by TABs.
+# control rows: target = IgG, control_id = NA
+# spikein: E. coli fragment count, path to an E. coli BAM, or NA (if NORMALIZATION=none)
+Asc_IgG_rep1	IgG	rep1	/path/to/bam/Asc_IgG_rep1.dedup.bam	NA	/path/to/ecoli/Asc_IgG_rep1.ecoli.bam
+Asc_H3K9me3_rep1	H3K9me3	rep1	/path/to/bam/Asc_H3K9me3_rep1.dedup.bam	Asc_IgG_rep1	/path/to/ecoli/Asc_H3K9me3_rep1.ecoli.bam
+Asc_H3K9me3_rep2	H3K9me3	rep2	/path/to/bam/Asc_H3K9me3_rep2.dedup.bam	Asc_IgG_rep1	15234
+Asc_TargetX_rep1	TargetX	rep1	/path/to/bam/Asc_TargetX_rep1.dedup.bam	NA	NA

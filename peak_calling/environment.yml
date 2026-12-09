@@ -1,0 +1,15 @@
+# conda env create -f environment.yml     (then: conda activate cnr_peaks)
+name: cnr_peaks
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - samtools>=1.17
+  - bedtools>=2.30
+  - macs3>=3.0
+  - seacr=1.3
+  - r-base
+  - ucsc-bedgraphtobigwig
+  - python>=3.10
+  - pandas
+  - matplotlib
