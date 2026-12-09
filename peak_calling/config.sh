@@ -36,17 +36,17 @@ SAMPLE_SHEET="/path/to/samplesheet.tsv"
 
 # Two-column chrom.sizes file (chrom<TAB>length) for the genome the BAMs were
 # aligned to. Make one with:  samtools faidx genome.fa && cut -f1,2 genome.fa.fai > genome.chrom.sizes
-CHROM_SIZES="/nfs/home/pmaharj1/UTK0146/Prabal/genome/cew1/cew1genome.chrom.sizes"
+CHROM_SIZES="/nfs/home/pmaharj1/UTK0146/Prabal/genome/cew1/cew1genome.chrom.sizes"   # O. tipulae (CEW1)
 
 # Where all results go. Created if missing.
-OUTDIR="/path/to/output/peak_calling"
+OUTDIR="/nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/output"
 
 # Where SLURM .out/.err logs go (created if missing). Every step's checkpoint
 # messages and errors end up in the .err files here.
 LOG_DIR="/nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error"
 
 # Short genome label, only used in reports (e.g. "Ascaris_germline_v3", "Otipulae").
-GENOME_NAME="cew1"
+GENOME_NAME="Otipulae_cew1"
 
 # ---------------------------------------------------------------------------
 # Software environment
