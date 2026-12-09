@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=cnr_peaks
+#SBATCH -A ACF-UTK0146
+#SBATCH -p condo-jwang166
+#SBATCH -q condo
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=2
@@ -28,6 +31,9 @@
 #   bash 02_call_peaks.sh config.sh 2                   # 2nd target row, interactive
 # =============================================================================
 set -euo pipefail
+# Match threaded libraries to the CPUs SLURM gave us (silences the cluster's
+# OMP_NUM_THREADS warning and avoids oversubscribing the node).
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 
 CONFIG="${1:?Usage: $0 config.sh [target_index]}"
 # shellcheck disable=SC1090

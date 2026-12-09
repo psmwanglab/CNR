@@ -59,9 +59,9 @@ SEACR_SCRIPT="SEACR_1.3.sh"
 # ---------------------------------------------------------------------------
 # SLURM settings (passed by submit_peak_calling.sh as sbatch flags)
 # ---------------------------------------------------------------------------
-SLURM_ACCOUNT=""      # e.g. your allocation, such as ACF-UTK0146 (check with 'sacctmgr show assoc user=$USER')
-SLURM_PARTITION=""    # e.g. campus / short; empty = cluster default
-SLURM_QOS=""          # empty = cluster default
+SLURM_ACCOUNT="ACF-UTK0146"     # allocation (check with: sacctmgr show assoc user=$USER)
+SLURM_PARTITION="condo-jwang166" # lab condo partition; empty = cluster default
+SLURM_QOS="condo"               # QOS that goes with the condo partition
 THREADS=8             # CPUs per task for samtools sort
 
 # ---------------------------------------------------------------------------
