@@ -128,6 +128,12 @@ fi
 # ---------------------------------------------------------------------------
 # Checkpoint: configuration values
 # ---------------------------------------------------------------------------
+checkpoint "software (${CONDA_ENV:-PATH})"
+# Activate the same env the jobs will use and confirm every tool is there,
+# so a missing tool is reported now instead of after the job has queued.
+activate_env
+check_pipeline_tools
+
 checkpoint "config"
 require_file "${SAMPLE_SHEET}" "sample sheet"
 require_file "${CHROM_SIZES}"  "chrom.sizes"
@@ -201,23 +207,23 @@ BG_KIND=$([[ "${NORMALIZATION}" == "spikein" ]] && echo spikein || echo raw)
 # check_step1_outputs — every sample (targets + controls) needs its fragment
 # BED and the bedgraph flavour that step 2 will use.
 check_step1_outputs() {
-    local missing=0 id
+    local n_missing=0 id
     while IFS= read -r id; do
         for f in "${FRAG_DIR}/${id}.fragments.bed" "${BG_DIR}/${id}.${BG_KIND}.bedgraph" "${QC_DIR}/prep/${id}.prep_qc.tsv"; do
-            if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; missing=$((missing+1)); fi
+            if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; n_missing=$((n_missing+1)); fi
         done
     done < <(sheet_rows | cut -f1)
-    (( missing == 0 )) || die "Step 1 output is incomplete (${missing} files). Check ${LOG_DIR}/cnr_prep_*.err, fix, and rerun --step 1."
+    (( n_missing == 0 )) || die "Step 1 output is incomplete (${n_missing} files). Check ${LOG_DIR}/cnr_prep_*.err, fix, and rerun --step 1."
     log "Step 1 outputs present for all ${N_ALL} samples"
 }
 # check_step2_outputs — every target needs its peak QC table.
 check_step2_outputs() {
-    local missing=0 id
+    local n_missing=0 id
     while IFS= read -r id; do
         f="${QC_DIR}/peaks/${id}.peak_qc.tsv"
-        if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; missing=$((missing+1)); fi
+        if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; n_missing=$((n_missing+1)); fi
     done < <(target_rows | cut -f1)
-    (( missing == 0 )) || die "Step 2 output is incomplete (${missing} targets). Check ${LOG_DIR}/cnr_peaks_*.err, fix, and rerun --step 2."
+    (( n_missing == 0 )) || die "Step 2 output is incomplete (${n_missing} targets). Check ${LOG_DIR}/cnr_peaks_*.err, fix, and rerun --step 2."
     log "Step 2 outputs present for all ${N_TARGETS} targets"
 }
 

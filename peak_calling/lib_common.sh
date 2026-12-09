@@ -55,22 +55,47 @@ count_lines() { if [[ -s "$1" ]]; then wc -l < "$1" | tr -d ' '; else echo 0; fi
 # activate_env — load conda and activate the pipeline environment named in the
 # config. If CONDA_ENV is empty we assume tools are already on PATH (modules).
 activate_env() {
-    if [[ -n "${CONDA_ENV:-}" ]]; then
-        # 'conda activate' only works after conda's shell hook is loaded.
-        # shellcheck disable=SC1091
-        if [[ -n "${CONDA_SH:-}" && -f "${CONDA_SH}" ]]; then
-            source "${CONDA_SH}"
-        elif command -v conda >/dev/null 2>&1; then
-            eval "$(conda shell.bash hook)"
-        else
-            die "CONDA_ENV='${CONDA_ENV}' is set but conda was not found. Set CONDA_SH in config.sh."
-        fi
+    [[ -n "${CONDA_ENV:-}" ]] || return 0
+    # 'conda activate' only works after conda's shell hook is loaded. Try, in
+    # order: CONDA_SH from config, 'conda' already on PATH, and finally (for a
+    # path-style env only) just putting the env's bin/ first on PATH.
+    local hooked="no"
+    # shellcheck disable=SC1090,SC1091
+    if [[ -n "${CONDA_SH:-}" && -f "${CONDA_SH}" ]]; then
+        source "${CONDA_SH}"; hooked="yes"
+    elif command -v conda >/dev/null 2>&1; then
+        eval "$(conda shell.bash hook)"; hooked="yes"
+    fi
+    if [[ "${hooked}" == "yes" ]]; then
         # conda's activate scripts reference unset variables, so relax -u briefly.
         set +u
         conda activate "${CONDA_ENV}" || die "Could not activate conda env '${CONDA_ENV}'"
         set -u
         log "Activated conda env: ${CONDA_ENV}"
+    elif [[ -d "${CONDA_ENV}/bin" ]]; then
+        export PATH="${CONDA_ENV}/bin:${PATH}"
+        warn "conda not found; using tools from ${CONDA_ENV}/bin via PATH (set CONDA_SH for a full activation)"
+    else
+        die "CONDA_ENV='${CONDA_ENV}' is set but conda was not found. Set CONDA_SH in config.sh."
     fi
+}
+
+# check_pipeline_tools — report EVERY missing tool at once (not just the
+# first), with the command that installs them into CONDA_ENV.
+check_pipeline_tools() {
+    local missing=() t seacr_path
+    for t in samtools bedtools macs3 Rscript awk sort; do
+        command -v "$t" >/dev/null 2>&1 || missing+=( "$t" )
+    done
+    if [[ -f "${SEACR_SCRIPT}" ]]; then seacr_path="${SEACR_SCRIPT}"
+    else seacr_path="$(command -v "${SEACR_SCRIPT}" 2>/dev/null || true)"; fi
+    [[ -n "${seacr_path}" ]] || missing+=( "${SEACR_SCRIPT}" )
+    if (( ${#missing[@]} > 0 )); then
+        warn "Missing tools: ${missing[*]}"
+        warn "Install into the env with:  conda install -p ${CONDA_ENV:-<env>} -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base"
+        die "Required tools missing (see above)"
+    fi
+    log "Tools found: samtools $(samtools --version | head -1 | cut -d' ' -f2), bedtools $(bedtools --version | cut -d' ' -f2), macs3 $(macs3 --version 2>&1 | awk '{print $2}'), SEACR ${seacr_path}"
 }
 
 # ---------------------------------------------------------------------------

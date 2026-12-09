@@ -1,4 +1,8 @@
-# conda env create -f environment.yml     (then: conda activate cnr_peaks)
+# Tools the pipeline needs. config.sh uses the existing 'project' env by default;
+# to add anything missing to it:
+#   conda install -p /nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project \
+#       -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base
+# Or build a separate env from this file:  conda env create -f environment.yml
 name: cnr_peaks
 channels:
   - conda-forge

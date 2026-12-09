@@ -26,7 +26,7 @@ start if the previous step's output files are missing.
 
 ```bash
 cd /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/script/peak_calling
-conda env create -f environment.yml            # once
+# uses the 'project' conda env (CONDA_ENV in config.sh); the launcher reports any missing tool
 cp config.sh config.ascaris.sh                 # edit paths, genome, normalization
 
 bash submit_peak_calling.sh config.ascaris.sh --step 1 --dry-run   # checks only

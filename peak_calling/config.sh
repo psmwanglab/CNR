@@ -53,10 +53,13 @@ GENOME_NAME="Otipulae_cew1"
 # ---------------------------------------------------------------------------
 # Conda env with samtools, bedtools, macs3, seacr, R, python (see environment.yml).
 # Leave CONDA_ENV empty if tools come from 'module load' instead.
-CONDA_ENV="cnr_peaks"
+# Can be an env NAME or a full env PATH (a path is what 'conda activate' takes
+# for envs outside the default envs folder).
+CONDA_ENV="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project"
 # Optional: path to conda.sh if 'conda' is not on PATH inside batch jobs,
 # e.g. "$HOME/miniconda3/etc/profile.d/conda.sh"
-CONDA_SH=""
+# Default: the conda install that owns CONDA_ENV (two folders above the env).
+CONDA_SH="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/etc/profile.d/conda.sh"
 # Python interpreter for plot_peak_qc.py (needs pandas + matplotlib).
 PYTHON="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project/bin/python"
 # SEACR script name or full path (bioconda installs SEACR_1.3.sh into the env's bin/).
