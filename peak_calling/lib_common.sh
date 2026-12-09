@@ -22,7 +22,7 @@ log()   { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO]  $*" >&2; }
 warn()  { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [WARN]  $*" >&2; }
 die()   { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR] $*" >&2; exit 1; }
 # A visually distinct banner for each validation checkpoint, so you can find
-# them quickly with:  grep -A5 CHECKPOINT logs/*.err
+# them quickly with:  grep -A5 CHECKPOINT ${LOG_DIR}/*.err
 checkpoint() { echo -e "\n[$(date '+%H:%M:%S')] ===== CHECKPOINT: $* =====" >&2; }
 
 # ---------------------------------------------------------------------------
@@ -89,6 +89,9 @@ activate_env() {
 # (lib_common.sh is always sourced AFTER config.sh, so this override sticks.)
 if [[ -n "${CNR_SAMPLE_SHEET:-}" ]]; then SAMPLE_SHEET="${CNR_SAMPLE_SHEET}"; fi
 
+# Log folder: LOG_DIR from config.sh, or OUTDIR/logs for older configs without it.
+LOG_DIR="${LOG_DIR:-${OUTDIR}/logs}"
+
 # sheet_rows — print data rows only (no header, no comments, no blank lines).
 sheet_rows() {
     require_file "${SAMPLE_SHEET}" "sample sheet (set SAMPLE_SHEET in config.sh, or use --bam mode)"
@@ -132,5 +135,5 @@ setup_dirs() {
     SEACR_DIR="${OUTDIR}/03_peaks/seacr"
     MACS_DIR="${OUTDIR}/03_peaks/macs3"
     QC_DIR="${OUTDIR}/04_qc"
-    mkdir -p "${FRAG_DIR}" "${BG_DIR}" "${SEACR_DIR}" "${MACS_DIR}" "${QC_DIR}/prep" "${QC_DIR}/peaks" "${OUTDIR}/logs"
+    mkdir -p "${FRAG_DIR}" "${BG_DIR}" "${SEACR_DIR}" "${MACS_DIR}" "${QC_DIR}/prep" "${QC_DIR}/peaks" "${LOG_DIR}"
 }

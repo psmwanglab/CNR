@@ -71,8 +71,11 @@ sample_id  target  replicate  bam  control_id  spikein
 03_peaks/seacr/ <id>.seacr.stringent.bed, <id>.seacr.relaxed.bed
 03_peaks/macs3/ <id>.macs3.narrow.bed, <id>.macs3.broad.bed (+ raw MACS3 output)
 04_qc/          summary_prep.tsv, summary_peaks.tsv, summary_caller_overlap.tsv, figures/
-logs/           one .out/.err per array task; grep CHECKPOINT to see every validation step
 ```
+
+SLURM logs (one `.out`/`.err` per task) go to `LOG_DIR` in the config,
+by default `/nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error`.
+`grep CHECKPOINT <LOG_DIR>/*.err` shows every validation step.
 
 ## Key design choices
 

@@ -207,7 +207,7 @@ check_step1_outputs() {
             if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; missing=$((missing+1)); fi
         done
     done < <(sheet_rows | cut -f1)
-    (( missing == 0 )) || die "Step 1 output is incomplete (${missing} files). Check ${OUTDIR}/logs/cnr_prep_*.err, fix, and rerun --step 1."
+    (( missing == 0 )) || die "Step 1 output is incomplete (${missing} files). Check ${LOG_DIR}/cnr_prep_*.err, fix, and rerun --step 1."
     log "Step 1 outputs present for all ${N_ALL} samples"
 }
 # check_step2_outputs — every target needs its peak QC table.
@@ -217,7 +217,7 @@ check_step2_outputs() {
         f="${QC_DIR}/peaks/${id}.peak_qc.tsv"
         if [[ ! -s "$f" ]]; then echo "  missing: $f" >&2; missing=$((missing+1)); fi
     done < <(target_rows | cut -f1)
-    (( missing == 0 )) || die "Step 2 output is incomplete (${missing} targets). Check ${OUTDIR}/logs/cnr_peaks_*.err, fix, and rerun --step 2."
+    (( missing == 0 )) || die "Step 2 output is incomplete (${missing} targets). Check ${LOG_DIR}/cnr_peaks_*.err, fix, and rerun --step 2."
     log "Step 2 outputs present for all ${N_TARGETS} targets"
 }
 
@@ -241,7 +241,10 @@ STAMP="$(date +%Y%m%d_%H%M%S)"
 cp "${CONFIG}" "${OUTDIR}/config_used_${STAMP}.sh"
 cp "${SAMPLE_SHEET}" "${OUTDIR}/samplesheet_used_${STAMP}.tsv"
 export CNR_SAMPLE_SHEET="${SAMPLE_SHEET}"
-LOG="${OUTDIR}/logs"
+LOG="${LOG_DIR}"
+mkdir -p "${LOG}" || die "Cannot create log folder ${LOG}"
+[[ -w "${LOG}" ]] || die "Log folder ${LOG} is not writable"
+log "SLURM logs go to: ${LOG}"
 
 # The exact command for the next step (same options, new --step), printed at the end.
 ORIG_ARGS=()

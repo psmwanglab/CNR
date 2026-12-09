@@ -3,13 +3,15 @@
 #SBATCH -A ACF-UTK0146
 #SBATCH -p condo-jwang166
 #SBATCH -q condo
+#SBATCH -o /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error/cnr_prep_%A_%a.out
+#SBATCH -e /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error/cnr_prep_%A_%a.err
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=06:00:00
 # -A/-p/-q above are used when you sbatch a step by hand; the launcher passes
-# the values from config.sh instead (those win). Logs: the launcher sets --output/--error into ${OUTDIR}/logs.
+# the values from config.sh instead (those win). Logs: the launcher sets --output/--error into LOG_DIR (config.sh).
 # =============================================================================
 # STEP 1 — BAM -> filtered fragment BED -> bedgraph  (one array task per sample)
 # =============================================================================

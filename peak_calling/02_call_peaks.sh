@@ -3,6 +3,8 @@
 #SBATCH -A ACF-UTK0146
 #SBATCH -p condo-jwang166
 #SBATCH -q condo
+#SBATCH -o /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error/cnr_peaks_%A_%a.out
+#SBATCH -e /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error/cnr_peaks_%A_%a.err
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=2

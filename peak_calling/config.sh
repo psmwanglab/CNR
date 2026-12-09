@@ -41,6 +41,10 @@ CHROM_SIZES="/path/to/genome.chrom.sizes"
 # Where all results go. Created if missing.
 OUTDIR="/path/to/output/peak_calling"
 
+# Where SLURM .out/.err logs go (created if missing). Every step's checkpoint
+# messages and errors end up in the .err files here.
+LOG_DIR="/nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error"
+
 # Short genome label, only used in reports (e.g. "Ascaris_germline_v3", "Otipulae").
 GENOME_NAME="genome"
 

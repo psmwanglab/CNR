@@ -3,6 +3,8 @@
 #SBATCH -A ACF-UTK0146
 #SBATCH -p condo-jwang166
 #SBATCH -q condo
+#SBATCH -o /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error/cnr_summary_%j.out
+#SBATCH -e /nfs/home/pmaharj1/UTK0146/Prabal/Projects/CNR/error/cnr_summary_%j.err
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
@@ -52,8 +54,8 @@ N_TARGETS=$(target_rows | wc -l)
 N_PREP=$(( $(count_lines "${QC_DIR}/summary_prep.tsv") - 1 ))
 N_PEAKQC=$(ls "${QC_DIR}"/peaks/*.peak_qc.tsv 2>/dev/null | wc -l)
 log "Samples in sheet: ${N_ALL} (targets: ${N_TARGETS}); prep QC rows: ${N_PREP}; peak QC tables: ${N_PEAKQC}"
-(( N_PREP == N_ALL ))        || warn "Prep QC missing for $(( N_ALL - N_PREP )) sample(s); check logs/cnr_prep_*.err"
-(( N_PEAKQC == N_TARGETS ))  || warn "Peak QC missing for $(( N_TARGETS - N_PEAKQC )) target(s); check logs/cnr_peaks_*.err"
+(( N_PREP == N_ALL ))        || warn "Prep QC missing for $(( N_ALL - N_PREP )) sample(s); check ${LOG_DIR}/cnr_prep_*.err"
+(( N_PEAKQC == N_TARGETS ))  || warn "Peak QC missing for $(( N_TARGETS - N_PEAKQC )) target(s); check ${LOG_DIR}/cnr_peaks_*.err"
 
 if [[ -s "${QC_DIR}/summary_peaks.tsv" ]]; then
     log "Peak summary:"; column -t "${QC_DIR}/summary_peaks.tsv" >&2 2>/dev/null || cat "${QC_DIR}/summary_peaks.tsv" >&2
