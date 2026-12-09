@@ -1,7 +1,7 @@
 # Tools the pipeline needs. config.sh uses the existing 'project' env by default;
 # to add anything missing to it:
 #   conda install -p /nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project \
-#       -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base
+#       -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base ucsc-bedtobigbed
 # Or build a separate env from this file:  conda env create -f environment.yml
 name: cnr_peaks
 channels:
@@ -14,6 +14,7 @@ dependencies:
   - seacr=1.3
   - r-base
   - ucsc-bedgraphtobigwig
+  - ucsc-bedtobigbed
   - python>=3.10
   - pandas
   - matplotlib

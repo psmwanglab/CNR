@@ -10,6 +10,8 @@
 #     bash submit_peak_calling.sh config.sh --step 1    # BAM -> fragments + bedgraphs
 #     bash submit_peak_calling.sh config.sh --step 2    # SEACR + MACS3 peaks
 #     bash submit_peak_calling.sh config.sh --step 3    # QC tables + figures
+#     bash submit_peak_calling.sh config.sh --step 4    # optional: (re)make peak bigBeds
+#                                                       # (step 2 already makes them)
 # (No --step given = --step 1.)  Use --all to submit 1 -> 2 -> 3 chained with
 # SLURM dependencies instead (if step 1 fails, the later jobs sit forever as
 # "DependencyNeverSatisfied" and must be cancelled with scancel).
@@ -35,7 +37,7 @@
 #   it); it is kept there as a record of exactly what was run.
 #
 # Options for both modes:
-#     --step 1|2|3  submit only this step (default 1)
+#     --step 1|2|3|4  submit only this step (default 1)
 #     --all         submit all three steps chained with dependencies
 #     --dry-run     run every check, submit nothing
 #     --local       run the chosen step(s) in THIS shell instead of sbatch
@@ -46,6 +48,7 @@
 #   step 1  array over ALL sample rows (targets + IgG)
 #   step 2  array over TARGET rows
 #   step 3  single job: merge QC tables, draw figures
+#   step 4  single job: convert every peak BED in OUTDIR to bigBed
 # =============================================================================
 set -euo pipefail
 
@@ -79,7 +82,7 @@ done
 if [[ "${RUN_ALL}" == "yes" && -n "${STEP}" ]]; then echo "Use either --step or --all, not both" >&2; exit 1; fi
 if [[ "${RUN_ALL}" == "no" ]]; then
     STEP="${STEP:-1}"
-    [[ "${STEP}" =~ ^[123]$ ]] || { echo "--step must be 1, 2 or 3 (got '${STEP}')" >&2; exit 1; }
+    [[ "${STEP}" =~ ^[1234]$ ]] || { echo "--step must be 1, 2, 3 or 4 (got '${STEP}')" >&2; exit 1; }
 fi
 # Options that only make sense with --bam
 if [[ -z "${S_BAM}" && ( -n "${S_CONTROL}" || -n "${S_NAME}" ) ]]; then
@@ -140,7 +143,7 @@ check_pipeline_tools
 checkpoint "config"
 require_file "${SAMPLE_SHEET}" "sample sheet"
 require_file "${CHROM_SIZES}"  "chrom.sizes"
-for f in lib_common.sh 01_prep_fragments.sh 02_call_peaks.sh 03_summarize_qc.sh plot_peak_qc.py; do
+for f in lib_common.sh 01_prep_fragments.sh 02_call_peaks.sh 03_summarize_qc.sh 04_peaks_to_bigbed.sh plot_peak_qc.py; do
     require_file "${PIPELINE_DIR}/${f}" "pipeline script"
 done
 [[ "${NORMALIZATION}" == "spikein" || "${NORMALIZATION}" == "none" ]] || die "NORMALIZATION must be 'spikein' or 'none' (got '${NORMALIZATION}')"
@@ -235,7 +238,7 @@ if [[ "${RUN_ALL}" == "no" ]]; then
     case "${STEP}" in
         1) log "Step 1 needs only the BAMs (checked above)" ;;
         2) check_step1_outputs ;;
-        3) check_step2_outputs ;;
+        3|4) check_step2_outputs ;;
     esac
 fi
 
@@ -278,6 +281,7 @@ run_local_step() {
                bash "${PIPELINE_DIR}/02_call_peaks.sh" "${CONFIG}" "${i}" 2>&1 | tee "${LOG}/local_peaks_${i}.log"
            done ;;
         3) bash "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}" 2>&1 | tee "${LOG}/local_summary.log" ;;
+        4) bash "${PIPELINE_DIR}/04_peaks_to_bigbed.sh" "${CONFIG}" 2>&1 | tee "${LOG}/local_bigbed.log" ;;
     esac
 }
 if [[ "${LOCAL}" == "yes" ]]; then
@@ -315,9 +319,12 @@ submit_step() {
         3) "${SB[@]}" "$@" \
                --output="${LOG}/cnr_summary_%j.out" --error="${LOG}/cnr_summary_%j.err" \
                "${PIPELINE_DIR}/03_summarize_qc.sh" "${CONFIG}" ;;
+        4) "${SB[@]}" "$@" \
+               --output="${LOG}/cnr_bigbed_%j.out" --error="${LOG}/cnr_bigbed_%j.err" \
+               "${PIPELINE_DIR}/04_peaks_to_bigbed.sh" "${CONFIG}" ;;
     esac
 }
-LOG_PATTERN=( "" "cnr_prep_<jobid>_<task>.err" "cnr_peaks_<jobid>_<task>.err" "cnr_summary_<jobid>.err" )
+LOG_PATTERN=( "" "cnr_prep_<jobid>_<task>.err" "cnr_peaks_<jobid>_<task>.err" "cnr_summary_<jobid>.err" "cnr_bigbed_<jobid>.err" )
 
 if [[ "${RUN_ALL}" == "yes" ]]; then
     J1=$(submit_step 1);                                   log "Submitted step 1 (${N_ALL} tasks): job ${J1}"

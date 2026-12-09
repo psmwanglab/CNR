@@ -80,6 +80,55 @@ activate_env() {
     fi
 }
 
+# peaks_to_bigbed IN.bed OUT.bb SCORE_COL NAME_PREFIX
+#   Convert a cleaned peak BED (from step 2) to bigBed (BED5) for IGV / UCSC.
+#   bigBed is strict, so we build a minimal, valid BED5:
+#     chrom, start, end  — clipped to CHROM_SIZES, zero-width rows dropped
+#     name               — NAME_PREFIX_1, _2, ... (no spaces allowed)
+#     score              — the caller's signal in column SCORE_COL, scaled to
+#                          the 0-1000 integer range bigBed requires
+#                          (1000 = strongest peak in this file)
+#   SCORE_COL: 4 for SEACR (total signal), 5 for MACS3 narrow/broadPeak score.
+#   Rows are sorted with LC_ALL=C (byte order), which bedToBigBed expects.
+peaks_to_bigbed() {
+    local in="$1" out="$2" scol="$3" prefix="$4"
+    local tmp="${out%.bb}.bed5.tmp"
+    if [[ ! -s "${in}" ]]; then
+        warn "  bigBed skipped: ${in} is empty (0 peaks)"; rm -f "${out}"; return 0
+    fi
+    # Pass 1 finds the maximum score; pass 2 writes the scaled BED5.
+    awk -F'\t' -v OFS='\t' -v c="${scol}" -v p="${prefix}" '
+        FNR==1 { f++ }                                     # f = which input file we are in
+        f==1 { len[$1]=$2; next }                          # file 1: chrom.sizes
+        f==2 { if ($c+0 > max) max=$c+0; next }            # file 2 (peaks, pass 1): max score
+        ($1 in len) {                                      # file 3 (peaks, pass 2): write BED5
+            s=$2; e=$3; if (s<0) s=0; if (e>len[$1]) e=len[$1]
+            if (e<=s) next
+            n++
+            sc = (max>0) ? int(1000*($c+0)/max + 0.5) : 0
+            if (sc<0) sc=0; if (sc>1000) sc=1000
+            print $1, s, e, p"_"n, sc
+        }' "${CHROM_SIZES}" "${in}" "${in}" | sort -k1,1 -k2,2n > "${tmp}"
+
+    # Checkpoints before conversion: same row count, 5 columns, valid scores.
+    local n_in n_out
+    n_in=$(count_lines "${in}"); n_out=$(count_lines "${tmp}")
+    (( n_out == n_in )) || warn "  bigBed: ${n_in} peaks in, ${n_out} written (rows outside chrom.sizes dropped)"
+    awk -F'\t' 'NF!=5 || $5!~/^[0-9]+$/ || $5>1000 || $2>=$3 {bad++} END {exit bad>0}' "${tmp}" \
+        || die "  bigBed input ${tmp} has malformed rows"
+
+    bedToBigBed -type=bed5 "${tmp}" "${CHROM_SIZES}" "${out}" 2> "${tmp}.err" \
+        || { cat "${tmp}.err" >&2; die "bedToBigBed failed for ${in}"; }
+    rm -f "${tmp}" "${tmp}.err"
+    [[ -s "${out}" ]] || die "bedToBigBed wrote an empty file: ${out}"
+    # If bigBedInfo is installed, confirm the item count in the finished file.
+    if command -v bigBedInfo >/dev/null 2>&1; then
+        local n_bb; n_bb=$(bigBedInfo "${out}" | awk '/itemCount/ {gsub(",","",$2); print $2}')
+        [[ "${n_bb}" == "${n_out}" ]] || die "bigBed ${out} holds ${n_bb} items, expected ${n_out}"
+    fi
+    log "  bigBed: ${out} (${n_out} peaks)"
+}
+
 # load_modules — 'module load' the cluster modules named in config.sh
 # (currently only MACS3_MODULE). Called AFTER activate_env so the module's
 # macs3 comes first on PATH. Batch shells do not always define 'module', so
@@ -108,7 +157,7 @@ load_modules() {
 # first), with the command that installs them into CONDA_ENV.
 check_pipeline_tools() {
     local missing=() t seacr_path
-    for t in samtools bedtools macs3 Rscript awk sort; do
+    for t in samtools bedtools macs3 Rscript bedToBigBed awk sort; do
         command -v "$t" >/dev/null 2>&1 || missing+=( "$t" )
     done
     if [[ -f "${SEACR_SCRIPT}" ]]; then seacr_path="${SEACR_SCRIPT}"
@@ -117,7 +166,7 @@ check_pipeline_tools() {
     if (( ${#missing[@]} > 0 )); then
         warn "Missing tools: ${missing[*]}"
         [[ " ${missing[*]} " == *" macs3 "* && -n "${MACS3_MODULE:-}" ]] && warn "macs3 should come from module '${MACS3_MODULE}': check 'module avail macs'"
-        warn "Install into the env with:  conda install -p ${CONDA_ENV:-<env>} -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base"
+        warn "Install into the env with:  conda install -p ${CONDA_ENV:-<env>} -c conda-forge -c bioconda samtools bedtools macs3 seacr=1.3 r-base ucsc-bedtobigbed"
         die "Required tools missing (see above)"
     fi
     log "Tools found: samtools $(samtools --version | head -1 | cut -d' ' -f2), bedtools $(bedtools --version | cut -d' ' -f2), macs3 $(macs3 --version 2>&1 | awk '{print $2}'), SEACR ${seacr_path}"
@@ -184,6 +233,7 @@ setup_dirs() {
     BG_DIR="${OUTDIR}/02_bedgraph"
     SEACR_DIR="${OUTDIR}/03_peaks/seacr"
     MACS_DIR="${OUTDIR}/03_peaks/macs3"
+    BIGBED_DIR="${OUTDIR}/03_peaks/bigbed"
     QC_DIR="${OUTDIR}/04_qc"
-    mkdir -p "${FRAG_DIR}" "${BG_DIR}" "${SEACR_DIR}" "${MACS_DIR}" "${QC_DIR}/prep" "${QC_DIR}/peaks" "${LOG_DIR}"
+    mkdir -p "${FRAG_DIR}" "${BG_DIR}" "${SEACR_DIR}" "${MACS_DIR}" "${QC_DIR}/prep" "${QC_DIR}/peaks" "${LOG_DIR}" "${BIGBED_DIR}"
 }

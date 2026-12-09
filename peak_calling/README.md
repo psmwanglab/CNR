@@ -13,6 +13,7 @@ Optional E. coli spike-in scaling.
 | `submit_peak_calling.sh` | Run on the login node. Validates config + sample sheet, then submits steps 1→2→3 with dependencies. |
 | `01_prep_fragments.sh` | Array over all samples: BAM → filtered fragments → raw / spike-in / CPM bedgraphs. |
 | `02_call_peaks.sh` | Array over target samples: SEACR stringent + relaxed, MACS3 narrow (+ broad), FRiP, caller overlap. |
+| `04_peaks_to_bigbed.sh` | Optional: converts every peak BED in OUTDIR to bigBed (step 2 already does this for new runs). |
 | `03_summarize_qc.sh` | Merges QC tables, checks every task produced output, draws figures. |
 | `plot_peak_qc.py` | Fragment length, peak count and FRiP figures (Arial, PDF + PNG). |
 | `lib_common.sh` | Shared helpers (logging, checks, sample sheet parsing). |
@@ -33,6 +34,7 @@ bash submit_peak_calling.sh config.ascaris.sh --step 1 --dry-run   # checks only
 bash submit_peak_calling.sh config.ascaris.sh --step 1   # BAM -> fragments + bedgraphs
 bash submit_peak_calling.sh config.ascaris.sh --step 2   # SEACR + MACS3 peaks
 bash submit_peak_calling.sh config.ascaris.sh --step 3   # QC tables + figures
+bash submit_peak_calling.sh config.ascaris.sh --step 4   # optional: (re)make peak bigBeds
 ```
 After each submission the script prints the log file name and the exact
 command for the next step. A step finished cleanly when its `.err` log ends
@@ -70,6 +72,8 @@ sample_id  target  replicate  bam  control_id  spikein
 02_bedgraph/    <id>.raw|spikein|cpm.bedgraph (+ .cpm.bw if bedGraphToBigWig is installed)
 03_peaks/seacr/ <id>.seacr.stringent.bed, <id>.seacr.relaxed.bed
 03_peaks/macs3/ <id>.macs3.narrow.bed, <id>.macs3.broad.bed (+ raw MACS3 output)
+03_peaks/bigbed/ <id>.seacr.stringent.bb ... <id>.macs3.broad.bb   (BED5 bigBed for IGV/UCSC;
+                score = caller signal scaled 0-1000, 1000 = strongest peak in that file)
 04_qc/          summary_prep.tsv, summary_peaks.tsv, summary_caller_overlap.tsv, figures/
 ```
 

@@ -48,7 +48,7 @@ TARGET_INDEX="${2:-${SLURM_ARRAY_TASK_ID:-}}"
 
 activate_env
 load_modules     # MACS3 from the cluster module (MACS3_MODULE in config.sh)
-for tool in bedtools macs3 Rscript awk sort; do require_tool "$tool"; done
+for tool in bedtools macs3 Rscript bedToBigBed awk sort; do require_tool "$tool"; done
 # Resolve SEACR: either a full path or a name on PATH.
 if [[ -f "${SEACR_SCRIPT}" ]]; then SEACR="${SEACR_SCRIPT}"
 else SEACR="$(command -v "${SEACR_SCRIPT}" || true)"; fi
@@ -183,6 +183,7 @@ for mode in stringent relaxed; do
     # SEACR columns: chr start end total_signal max_signal max_signal_region
     clean_peaks "${RAW_OUT}" "${SEACR_DIR}/${T_ID}.seacr.${mode}.bed"
     peak_qc "seacr_${mode}" "${SEACR_DIR}/${T_ID}.seacr.${mode}.bed"
+    peaks_to_bigbed "${SEACR_DIR}/${T_ID}.seacr.${mode}.bed" "${BIGBED_DIR}/${T_ID}.seacr.${mode}.bb" 4 "${T_ID}_seacr_${mode}"
 done
 # Relaxed should be a superset-ish of stringent: it must not have fewer peaks bp.
 S_BP=$(awk '{s+=$3-$2} END {print s+0}' "${SEACR_DIR}/${T_ID}.seacr.stringent.bed")
@@ -206,6 +207,7 @@ macs3 callpeak "${MACS_ARGS[@]}" -n "${T_ID}" -q "${MACS_QVALUE}" 2> "${MACS_DIR
 [[ -e "${MACS_DIR}/${T_ID}_peaks.narrowPeak" ]] || touch "${MACS_DIR}/${T_ID}_peaks.narrowPeak"
 clean_peaks "${MACS_DIR}/${T_ID}_peaks.narrowPeak" "${MACS_DIR}/${T_ID}.macs3.narrow.bed"
 peak_qc "macs3_narrow" "${MACS_DIR}/${T_ID}.macs3.narrow.bed"
+peaks_to_bigbed "${MACS_DIR}/${T_ID}.macs3.narrow.bed" "${BIGBED_DIR}/${T_ID}.macs3.narrow.bb" 5 "${T_ID}_macs3_narrow"
 
 if [[ "${MACS_BROAD}" == "yes" ]]; then
     log "MACS3 broad: q < ${MACS_QVALUE}, broad cutoff ${MACS_BROAD_CUTOFF}"
@@ -215,6 +217,7 @@ if [[ "${MACS_BROAD}" == "yes" ]]; then
     [[ -e "${MACS_DIR}/${T_ID}_broad_peaks.broadPeak" ]] || touch "${MACS_DIR}/${T_ID}_broad_peaks.broadPeak"
     clean_peaks "${MACS_DIR}/${T_ID}_broad_peaks.broadPeak" "${MACS_DIR}/${T_ID}.macs3.broad.bed"
     peak_qc "macs3_broad" "${MACS_DIR}/${T_ID}.macs3.broad.bed"
+    peaks_to_bigbed "${MACS_DIR}/${T_ID}.macs3.broad.bed" "${BIGBED_DIR}/${T_ID}.macs3.broad.bb" 5 "${T_ID}_macs3_broad"
 fi
 
 # ---------------------------------------------------------------------------
