@@ -91,6 +91,7 @@ if [[ -n "${CNR_SAMPLE_SHEET:-}" ]]; then SAMPLE_SHEET="${CNR_SAMPLE_SHEET}"; fi
 
 # sheet_rows — print data rows only (no header, no comments, no blank lines).
 sheet_rows() {
+    require_file "${SAMPLE_SHEET}" "sample sheet (set SAMPLE_SHEET in config.sh, or use --bam mode)"
     awk -F'\t' 'NR==1 {next} /^#/ {next} NF==0 {next} {print}' "${SAMPLE_SHEET}"
 }
 
