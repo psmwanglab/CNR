@@ -62,10 +62,13 @@ if [[ -s "${QC_DIR}/summary_peaks.tsv" ]]; then
 fi
 
 checkpoint "3b QC figures"
-if command -v python >/dev/null 2>&1; then
-    python "${PIPELINE_DIR}/plot_peak_qc.py" --qc-dir "${QC_DIR}" --genome "${GENOME_NAME}" \
+# Use the interpreter from config.sh (PYTHON); fall back to 'python' on PATH.
+PY="${PYTHON:-python}"
+if [[ -x "${PY}" ]] || command -v "${PY}" >/dev/null 2>&1; then
+    log "Python for figures: ${PY}"
+    "${PY}" "${PIPELINE_DIR}/plot_peak_qc.py" --qc-dir "${QC_DIR}" --genome "${GENOME_NAME}" \
         || warn "plot_peak_qc.py failed; tables are still in ${QC_DIR}"
 else
-    warn "python not found; skipping figures"
+    warn "Python interpreter '${PY}' not found; skipping figures (set PYTHON in config.sh)"
 fi
 log "Step 3 finished. Results: ${OUTDIR}"

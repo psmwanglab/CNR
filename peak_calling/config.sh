@@ -57,6 +57,8 @@ CONDA_ENV="cnr_peaks"
 # Optional: path to conda.sh if 'conda' is not on PATH inside batch jobs,
 # e.g. "$HOME/miniconda3/etc/profile.d/conda.sh"
 CONDA_SH=""
+# Python interpreter for plot_peak_qc.py (needs pandas + matplotlib).
+PYTHON="/nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project/bin/python"
 # SEACR script name or full path (bioconda installs SEACR_1.3.sh into the env's bin/).
 SEACR_SCRIPT="SEACR_1.3.sh"
 

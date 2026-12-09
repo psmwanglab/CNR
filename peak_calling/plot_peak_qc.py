@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/nfs/home/pmaharj1/software/conda_env/cutadaptenv/envs/project/bin/python
 """
 plot_peak_qc.py — QC figures for the CUT&RUN peak calling pipeline.
 
